@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/foto_dokumentasi.dart';
 import '../providers/dokumentasi_provider.dart';
 import '../utils/format_ukuran.dart';
 import 'detail_foto_screen.dart';
@@ -21,18 +22,34 @@ class _DaftarBerkasScreenState extends State<DaftarBerkasScreen> {
     _berkasFuture = _muatBerkas();
   }
 
+  String? _pathAktif(FotoDokumentasi foto) {
+    if (foto.pathPermanen != null && foto.pathPermanen!.isNotEmpty) {
+      return foto.pathPermanen;
+    }
+    if (foto.pathFoto.isNotEmpty) {
+      return foto.pathFoto;
+    }
+    return null;
+  }
+
   Future<List<(File, int, DateTime)>> _muatBerkas() async {
     final provider = context.read<DokumentasiProvider>();
     final berkas = await provider.daftarBerkas();
     final hasil = <(File, int, DateTime)>[];
+
     for (final b in berkas) {
-      final stat = await b.stat();
-      hasil.add((b, stat.size, stat.modified));
+      try {
+        final stat = await b.stat();
+        hasil.add((b, stat.size, stat.modified));
+      } on FileSystemException {
+        // Lewati berkas yang terhapus atau tidak dapat diakses saat proses baca.
+      }
     }
     return hasil;
   }
 
   void _segarkan() {
+    if (!mounted) return;
     setState(() {
       _berkasFuture = _muatBerkas();
     });
@@ -44,30 +61,76 @@ class _DaftarBerkasScreenState extends State<DaftarBerkasScreen> {
   }
 
   Future<void> _konfirmasiHapus(File berkas) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final provider = context.read<DokumentasiProvider>();
+
     final setuju = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Hapus Berkas'),
         content: Text('Hapus ${namaBerkas(berkas.path)} dari penyimpanan?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Batal'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Hapus'),
           ),
         ],
       ),
     );
+
     if (setuju != true || !mounted) return;
-    await context.read<DokumentasiProvider>().hapusBerkasDariPath(berkas.path);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Berkas dihapus dari penyimpanan.')),
+
+    try {
+      await provider.hapusBerkasDariPath(berkas.path);
+      if (!mounted) return;
+
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Berkas dihapus dari penyimpanan.')),
+      );
+      _segarkan();
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Gagal menghapus berkas: $e')),
+      );
+    }
+  }
+
+  void _bukaDetailGambar(File berkas) {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final provider = context.read<DokumentasiProvider>();
+
+    final cocok = provider.daftar.where(
+      (item) => _pathAktif(item) == berkas.path,
     );
-    _segarkan();
+
+    if (cocok.isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Metadata foto tidak ditemukan.')),
+      );
+      return;
+    }
+
+    final foto = cocok.first;
+    final pathFoto = _pathAktif(foto) ?? berkas.path;
+
+    navigator
+        .push(
+          MaterialPageRoute(
+            builder: (_) => DetailFotoScreen(
+              foto: foto,
+              pathFoto: pathFoto,
+            ),
+          ),
+        )
+        .then((_) {
+      if (mounted) _segarkan();
+    });
   }
 
   @override
@@ -90,14 +153,18 @@ class _DaftarBerkasScreenState extends State<DaftarBerkasScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text('Gagal membaca berkas: ${snapshot.error}'));
+            return Center(
+              child: Text('Gagal membaca berkas: ${snapshot.error}'),
+            );
           }
+
           final daftar = snapshot.data ?? [];
           if (daftar.isEmpty) {
             return const Center(
               child: Text('Belum ada berkas di penyimpanan permanen.'),
             );
           }
+
           return ListView.builder(
             itemCount: daftar.length,
             itemBuilder: (context, indeks) {
@@ -110,7 +177,10 @@ class _DaftarBerkasScreenState extends State<DaftarBerkasScreen> {
                         berkas,
                         width: 56,
                         height: 56,
+                        cacheWidth: 168,
                         fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            const Icon(Icons.broken_image, size: 40),
                       )
                     : const Icon(Icons.description, size: 40),
                 title: Text(namaBerkas(berkas.path)),
@@ -122,34 +192,7 @@ class _DaftarBerkasScreenState extends State<DaftarBerkasScreen> {
                   tooltip: 'Hapus berkas',
                   onPressed: () => _konfirmasiHapus(berkas),
                 ),
-                onTap: gambar
-                    ? () {
-                        final provider = context.read<DokumentasiProvider>();
-                        final cocok = provider.daftarFoto.where(
-                          (item) => item.pathTampil == berkas.path,
-                        );
-
-                        if (cocok.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Metadata foto tidak ditemukan.'),
-                            ),
-                          );
-                          return;
-                        }
-
-                        final foto = cocok.first;
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => DetailFotoScreen(
-                              foto: foto,
-                              pathFoto: foto.pathTampil,
-                            ),
-                          ),
-                        );
-                      }
-                    : null,
+                onTap: gambar ? () => _bukaDetailGambar(berkas) : null,
               );
             },
           );

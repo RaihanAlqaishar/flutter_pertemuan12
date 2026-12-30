@@ -15,7 +15,6 @@ required this.waktuAmbil,
 });
 /// Path yang ditampilkan UI: utamakan berkas permanen.
 String get pathTampil => pathPermanen ?? pathFoto;
-
 FotoDokumentasi copyWith({
 String? pathPermanen,
 String? judul,
@@ -46,6 +45,26 @@ pathPermanen: json['pathPermanen'] as String?,
 judul: json['judul'] as String,
 keterangan: (json['keterangan'] as String?) ?? '',
 waktuAmbil: DateTime.parse(json['waktuAmbil'] as String),
+);
+}
+Map<String, Object?> toMap() {
+return {
+'id': id,
+'judul': judul,
+'path_foto': pathFoto,
+'path_permanen': pathPermanen,
+'keterangan': keterangan,
+'waktu_ambil': waktuAmbil.toIso8601String(),
+};
+}
+factory FotoDokumentasi.fromMap(Map<String, Object?> map) {
+return FotoDokumentasi(
+id: map['id'] as String,
+judul: map['judul'] as String,
+pathFoto: map['path_foto'] as String,
+pathPermanen: map['path_permanen'] as String?,
+keterangan: (map['keterangan'] as String?) ?? '',
+waktuAmbil: DateTime.parse(map['waktu_ambil'] as String),
 );
 }
 }

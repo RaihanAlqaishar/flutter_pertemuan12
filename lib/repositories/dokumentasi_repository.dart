@@ -79,4 +79,18 @@ class DokumentasiRepository {
     );
     return baris.map(FotoDokumentasi.fromMap).toList();
   }
+  Future<void> insertBatch(List<FotoDokumentasi> daftar) async {
+final db = await _db;
+await db.transaction((txn) async {
+final batch = txn.batch();
+for (final foto in daftar) {
+batch.insert(
+DatabaseHelper.tabelDokumentasi,
+foto.toMap(),
+conflictAlgorithm: ConflictAlgorithm.replace,
+);
+}
+await batch.commit(noResult: true);
+});
+}
 }
